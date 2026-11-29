@@ -14,11 +14,30 @@ iane::equalization_lut(cdf, lut, policy);
 iane::copy(iane::lookup_view(pixels, lut, to_bin), equalized, policy).wait();
 ```
 
-Bins are unsigned int counters. Each histogram call replaces their contents.
-The mapper returns an integral bin index. Negative and out-of-range indices
-are ignored. Histogram updates use atomic counters on both backends. The
-output must provide distinct, naturally aligned counters, and the source
-element count must fit in an unsigned int.
+The writable one-dimensional bin view selects the counter type. CPU accepts
+`unsigned int` and `std::uint64_t`. Each call replaces the counts, including
+zeroing every bin for empty input. The mapper returns an integral bin index.
+Negative and out-of-range indices are ignored. The source element count must
+fit in the selected counter type, even when some indices would be ignored.
+The source and bins must be disjoint, and each bin must refer to a distinct
+counter with the alignment required for atomic updates on CUDA and parallel CPU.
+
+Small parallel CPU histograms accumulate private bins per worker and merge
+them before returning. Scratch is capped at 1 MiB for these bins. Larger
+histograms update the output with atomic increments. A parallel policy can
+use a [reusable CPU executor](cpu_executor.md).
+
+```cpp
+iane::host_image<std::uint64_t, 1> counts(10);
+iane::histogram(pixels, counts.view(), to_bin, policy).wait();
+```
+
+CUDA accepts `unsigned int` bins and queues initialization and accumulation
+on the supplied stream. Adding `std::uint64_t` bins requires selecting a
+device atomic operation that supports the counter representation and target
+architectures. CUDA's `unsigned long long` overload may use a different
+type from `std::uint64_t`. The equalization pipeline above uses an
+`unsigned int` CDF.
 
 The equalization table contains normalized float values. It maps the first
 occupied bin to zero and the last occupied bin to one using the cumulative

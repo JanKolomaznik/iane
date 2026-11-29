@@ -6,7 +6,7 @@ target_link_libraries(iane_example_io PRIVATE iane)
 add_library(iane_example_cli STATIC common/cli.cpp)
 target_link_libraries(iane_example_cli PUBLIC iane Boost::program_options PRIVATE Boost::json)
 
-set(IANE_EXAMPLES color_to_bw convolution fractals rl_deconvolution spectral_transform)
+set(IANE_EXAMPLES color_to_bw convolution fractals record_compaction rl_deconvolution spectral_transform)
 if(IANE_ENABLE_FFT)
 	list(APPEND IANE_EXAMPLES wiener)
 endif()

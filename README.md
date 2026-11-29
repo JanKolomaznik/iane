@@ -15,7 +15,10 @@ graphs for classes, header dependencies and directories.
 ## Guides
 
 - [Procedural views](docs/procedural_views.md)
+- [Bordered subviews](docs/bordered_subview.md)
+- [Stable record compaction](docs/record_compaction_design.md)
 - [CUDA texture images](docs/cuda_texture_images.md)
+- [Vulkan images and transfers](docs/vulkan_images.md)
 - [Prepared algorithms and shared scratch](docs/prepared_algorithms.md)
 
 ## Deconvolution examples

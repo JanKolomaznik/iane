@@ -7,6 +7,14 @@
 #include "real_fft_cases.hpp"
 #endif
 #include "composition_cases.hpp"
+#include "record_compaction_cases.hpp"
+#include <iane/view/interpolated_view.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <limits>
+#include <tuple>
 
 BOOST_AUTO_TEST_CASE(preparation_runs_once) { prepared_tests::check_prepared_runs(iane::backend::cpu); }
 
@@ -206,4 +214,132 @@ BOOST_AUTO_TEST_CASE(multilevel_wavelet_validates_levels_and_reused_extent)
 BOOST_AUTO_TEST_CASE(multilevel_wavelet_round_trip)
 {
 	prepared_tests::check_multilevel_reconstruction(iane::backend::cpu);
+}
+
+using histogram_counter_types = std::tuple<unsigned int, std::uint64_t>;
+
+BOOST_AUTO_TEST_CASE_TEMPLATE(histogram_counter_types_and_parallel_paths, TCount,
+	histogram_counter_types)
+{
+	constexpr int count = 32768;
+	iane::host_image<int, 1> input(count);
+	iane::cpu_executor executor(4);
+	const iane::cpu_policy parallel{.threads = 4, .grain_size = 64, .executor = &executor};
+	for (int bin_count : {10, 300000}) {
+		iane::host_image<TCount, 1> serial(bin_count);
+		iane::host_image<TCount, 1> pooled(bin_count);
+		for (int pattern : {0, 1, 2}) {
+			const int length = pattern == 0 ? 0 : count;
+			for (int i = 0; i < length; ++i) {
+				input.view()[i] = pattern == 1 ? 7 : (i % 256 == 0 ? 2 : 7);
+			}
+			if (pattern == 2) {
+				input.view()[1] = -1;
+				input.view()[2] = bin_count;
+			}
+			std::fill_n(serial.pointer(), bin_count, TCount{99});
+			std::fill_n(pooled.pointer(), bin_count, TCount{99});
+			const auto source = iane::host::make_const_view<int, 1>(input.pointer(), length);
+			iane::histogram(source, serial.view(), prepared_tests::pixel_bin{}).wait();
+			iane::histogram(source, pooled.view(), prepared_tests::pixel_bin{}, parallel).wait();
+			BOOST_TEST(std::equal(serial.pointer(), serial.pointer() + bin_count, pooled.pointer()));
+			BOOST_TEST(pooled.view()[2] == (pattern == 2 ? 128u : 0u));
+			BOOST_TEST(pooled.view()[7] == (pattern == 2 ? count - 130u : length));
+			BOOST_TEST(pooled.view()[0] == 0u);
+		}
+	}
+}
+
+BOOST_AUTO_TEST_CASE(histogram_merge_crosses_32_bit_boundary_only_for_wide_bins)
+{
+	auto narrow = std::numeric_limits<unsigned int>::max() - 1u;
+	iane::detail::merge_histogram_count(narrow, 1u);
+	BOOST_CHECK_THROW(iane::detail::merge_histogram_count(narrow, 1u), std::overflow_error);
+	BOOST_TEST(narrow == std::numeric_limits<unsigned int>::max());
+
+	std::uint64_t wide = UINT32_MAX - 1u;
+	iane::detail::merge_histogram_count(wide, std::uint64_t{3});
+	BOOST_TEST(wide == std::uint64_t{UINT32_MAX} + 2u);
+	BOOST_CHECK_THROW(iane::detail::merge_histogram_count(wide,
+		std::numeric_limits<std::uint64_t>::max()), std::overflow_error);
+}
+
+BOOST_AUTO_TEST_CASE(histogram_source_capacity_follows_bin_type)
+{
+	if constexpr (std::numeric_limits<std::size_t>::digits > 32 &&
+		std::numeric_limits<unsigned int>::digits == 32) {
+		const auto domain = iane::host::make_const_view<int, 2>(nullptr, iane::math::vec2i{65536, 65536});
+		const auto source = iane::constant_view(domain, 0);
+		iane::host_image<unsigned int, 1> narrow(1);
+		iane::host_image<std::uint64_t, 1> wide(1);
+		narrow.view()[0] = 17;
+		wide.view()[0] = 17;
+		const auto stop = [](int) -> int { throw std::logic_error("stop on the first pixel"); };
+		BOOST_CHECK_THROW(iane::histogram(source, narrow.view(), stop), std::overflow_error);
+		BOOST_TEST(narrow.view()[0] == 17u);
+		BOOST_CHECK_THROW(iane::histogram(source, wide.view(), stop), std::logic_error);
+		BOOST_TEST(wide.view()[0] == 0u);
+	}
+}
+
+BOOST_AUTO_TEST_CASE(stable_record_compaction_and_bordered_crops)
+{
+	prepared_tests::check_record_algorithms(iane::backend::cpu);
+}
+
+BOOST_AUTO_TEST_CASE(bordered_crop_preserves_software_interpolation_boundary)
+{
+	iane::host_image<float, 1> source(3);
+	source.view()[0] = 10.0f;
+	source.view()[1] = 20.0f;
+	source.view()[2] = 30.0f;
+	const auto crop = iane::bordered_subview(source.const_view(), 1, 1);
+	const auto samples = iane::make_interpolated_view(crop, iane::linear, iane::border_mode::zero);
+	BOOST_TEST(iane::image_locator(crop, 0, iane::border_mode::zero)[-1] == 10.0f);
+	BOOST_TEST(samples.sample(0.0f) == 10.0f);
+	BOOST_TEST(samples.sample(1.0f) == 10.0f);
+}
+
+BOOST_AUTO_TEST_CASE(record_compaction_callback_counts_and_validation)
+{
+	iane::host_image<int, 2> input(iane::math::vec2i{5, 3});
+	iane::for_each_position(input.view(), [](int& aPixel, const iane::math::vec2i& aPosition) {
+		aPixel = aPosition[0] + 5 * aPosition[1];
+	});
+	iane::host_image<int, 1> records(8);
+	iane::host_image<std::size_t, 1> count(1);
+	const auto source = input.const_view();
+	std::atomic<int> tests{0};
+	std::atomic<int> projections{0};
+	const auto algorithm = iane::compact_transform_position(
+		[&](int aPixel, const iane::math::vec2i&) {
+			++tests;
+			return aPixel % 2 == 0;
+		},
+		[&](int aPixel, const iane::math::vec2i&) {
+			++projections;
+			return aPixel;
+		});
+	for (const std::size_t workers : {1, 4}) {
+		auto exec = iane::make_execution_context(iane::cpu_policy{.threads = workers, .grain_size = 2});
+		auto output = iane::collection_output{records.view(), count.view()};
+		auto operation = exec.prepare(algorithm, source, output);
+		if (workers == 1) {
+			BOOST_TEST(exec.scratch_capacity() == 0u);
+		}
+		for (int capacity : {0, 3, 8}) {
+			tests = 0;
+			projections = 0;
+			output.records = records.view().subview(0, capacity);
+			exec.run(operation, source, output).wait();
+			BOOST_TEST(tests.load() == 15);
+			BOOST_TEST(projections.load() == capacity);
+			BOOST_TEST(count.view()[0] == 8u);
+			for (int i = 0; i < capacity; ++i) {
+				BOOST_TEST(records.view()[i] == 2 * i);
+			}
+		}
+		output.count = count.view().subview(0, 0);
+		BOOST_CHECK_THROW(exec.run(operation, source, output), std::invalid_argument);
+	}
 }

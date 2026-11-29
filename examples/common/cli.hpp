@@ -29,14 +29,15 @@ void store_config(const std::string& aPath, const po::options_description& aOpti
  */
 template<bool tHasInput = true, class TOperation>
 int run(int aArgc, char** aArgv, const std::string& aName,
-	const po::options_description& aOperationOptions, TOperation aOperation)
+	const po::options_description& aOperationOptions, TOperation aOperation,
+	const char* aOutputDescription = "Output image path (.png, .jpg, .jpeg, .bmp or .tga)")
 {
 	try {
 		po::options_description options(aName + (tHasInput ? " INPUT OUTPUT [options]" : " OUTPUT [options]"));
 		options.add_options()
 			("help,h", "Show help")
 			("config", po::value<std::string>(), "Read options from a JSON file")
-			("output", po::value<std::string>()->required(), "Output image path (.png, .jpg, .jpeg, .bmp or .tga)")
+			("output", po::value<std::string>()->required(), aOutputDescription)
 			("backend", po::value<std::string>()->default_value("cpu"), "cpu or cuda")
 			("device", po::value<int>()->default_value(0), "CUDA device index")
 			("warmup", po::value<int>()->default_value(2), "Number of warm-up runs")

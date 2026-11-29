@@ -5,7 +5,9 @@
  *
  * Declares the iane::math::vector template used for coordinates
  * and mathematical operations. Template bodies are located in
- * detail/vector.tcc.
+ * detail/vector.tcc. Basic arithmetic and component-wise comparison operators
+ * are included automatically; dot/cross products and other utilities remain in
+ * vector_ops.hpp and vector_util.hpp, respectively.
  */
 
 #include <cstddef>
@@ -88,3 +90,4 @@ public:
 } // namespace iane::math
 
 #include <iane/math/detail/vector.tcc>
+#include <iane/math/detail/vector_operators.tcc>

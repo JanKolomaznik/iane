@@ -71,29 +71,35 @@ struct interpolated_view : procedural_backend<concepts::HostView<TView>> {
 			axis(base, i) = static_cast<int>(lower);
 			axis(weights, i) = static_cast<float>(position - lower);
 		}
-		const image_locator<TView> locator(source, coord_t{}, border);
 		if constexpr (std::same_as<TMethod, nearest_t>) {
-			return locator[base];
+			return tap(base, extent);
 		} else {
-			return interpolate<0>(locator, weights, base);
+			return interpolate<0>(weights, base, extent);
 		}
+	}
+
+	// Software interpolation pads at the logical crop boundary.
+	IANE_CUDA_HD_WARNING_DISABLE
+	IANE_DECL_HYBRID value_type tap(const coord_t& aPosition, const extents_t& aExtent) const
+	{
+		return read_located_pixel(source, coord_t{}, aPosition, view_readable_box<TView>{{}, aExtent}, border);
 	}
 
 	// Combine the two taps along each axis. Skip taps with zero weight.
 	template<int tAxis>
-	IANE_DECL_HYBRID static sample_value_type interpolate(const image_locator<TView>& aLocator,
-		const sample_coord_t& aWeights, coord_t aOffset)
+	IANE_DECL_HYBRID sample_value_type interpolate(const sample_coord_t& aWeights,
+		coord_t aOffset, const extents_t& aExtent) const
 	{
 		if constexpr (tAxis == dimension) {
-			return static_cast<sample_value_type>(aLocator[aOffset]);
+			return static_cast<sample_value_type>(tap(aOffset, aExtent));
 		} else {
 			const auto weight = static_cast<sample_value_type>(math::detail::axis(aWeights, tAxis));
-			const auto lower = interpolate<tAxis + 1>(aLocator, aWeights, aOffset);
+			const auto lower = interpolate<tAxis + 1>(aWeights, aOffset, aExtent);
 			if (weight == 0) {
 				return lower;
 			}
 			++math::detail::axis(aOffset, tAxis);
-			const auto upper = interpolate<tAxis + 1>(aLocator, aWeights, aOffset);
+			const auto upper = interpolate<tAxis + 1>(aWeights, aOffset, aExtent);
 			return (1 - weight) * lower + weight * upper;
 		}
 	}

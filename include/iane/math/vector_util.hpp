@@ -1,7 +1,7 @@
 #pragma once
 /**
  * @file vector_util.hpp
- * @brief Utility functions for iane::math::vector (comparisons, norms, rounding).
+ * @brief Utility functions for iane::math::vector (norms, rounding, component operations).
  */
 
 #include <cmath>
@@ -24,70 +24,6 @@ IANE_DECL_HYBRID constexpr vector<TOther, tN>
 coord_cast(const vector<TElement, tN> &aV)
 {
 	return vector<TOther, tN>(aV);
-}
-
-//------------------------------------------------------------
-// Relational operators
-//------------------------------------------------------------
-
-template<typename TElement, typename TOther, int tN>
-IANE_DECL_HYBRID constexpr bool
-operator==(const vector<TElement, tN> &aFirst, const vector<TOther, tN> &aSecond)
-{
-	for (int i = 0; i < tN; ++i) {
-		if (aFirst.mElements[i] != aSecond.mElements[i]) {
-			return false;
-		}
-	}
-	return true;
-}
-
-template<typename TElement, typename TOther, int tN>
-IANE_DECL_HYBRID constexpr bool
-operator!=(const vector<TElement, tN> &aFirst, const vector<TOther, tN> &aSecond)
-{
-	return !(aFirst == aSecond);
-}
-
-/**
- * @brief Strict component-wise less-than: a[i] < b[i] for all i.
- */
-template<typename TElement, typename TOther, int tN>
-IANE_DECL_HYBRID constexpr bool
-less(const vector<TElement, tN> &aFirst, const vector<TOther, tN> &aSecond)
-{
-	for (int i = 0; i < tN; ++i) {
-		if (aFirst.mElements[i] >= aSecond.mElements[i]) {
-			return false;
-		}
-	}
-	return true;
-}
-
-template<typename TElement, typename TOther, int tN>
-IANE_DECL_HYBRID constexpr bool
-operator<(const vector<TElement, tN> &aFirst, const vector<TOther, tN> &aSecond)
-{
-	return less(aFirst, aSecond);
-}
-
-template<typename TElement, typename TOther, int tN>
-IANE_DECL_HYBRID constexpr bool
-operator<=(const vector<TElement, tN> &aFirst, const vector<TOther, tN> &aSecond)
-{
-	for (int i = 0; i < tN; ++i) {
-		if (aFirst.mElements[i] > aSecond.mElements[i]) {
-			return false;
-		}
-	}
-	return true;
-}
-
-template<typename TElement, typename TOther, int tN>
-IANE_DECL_HYBRID constexpr bool
-operator>=(const vector<TElement, tN> &aFirst, const vector<TOther, tN> &aSecond)
-{
-	return aSecond <= aFirst;
 }
 
 //------------------------------------------------------------

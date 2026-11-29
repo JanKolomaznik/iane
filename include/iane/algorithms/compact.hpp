@@ -1,5 +1,6 @@
 #pragma once
 
+#include <iane/algorithms/detail/compact_transform.hpp>
 #include <iane/algorithms/detail/sequence.hpp>
 
 namespace iane {
@@ -171,6 +172,74 @@ template<class TPredicate>
 auto compact(TPredicate aPredicate)
 {
 	return detail::compact_algorithm<TPredicate>{aPredicate};
+}
+
+/**
+ * @brief Borrow the destinations of a stable record compaction.
+ *
+ * Both views are writable and one-dimensional. The extent-one std::size_t
+ * count contains all matches, even those beyond the record capacity.
+ */
+template<class TRecords, class TCount>
+struct collection_output {
+	TRecords records;
+	TCount count;
+};
+
+/**
+ * @brief Configure stable selection and projection for execution_context::prepare.
+ * @param aPredicate Pure callback that selects a read-only source pixel.
+ * @param aProjection Pure callback that produces a record from a selected pixel.
+ * @return Prepared algorithm factory for a readable source and collection_output.
+ *
+ * A successful run tests every position once and projects only records that
+ * fit. It writes a stable prefix in logical axis-zero-fastest order and leaves
+ * unused slots untouched. Empty input writes a zero count. Output capacity can
+ * change on reuse. Readable strided sources and distinct strided output slots
+ * are supported. Records must be trivially copyable with fundamental alignment.
+ *
+ * Callbacks are const-invocable and support the backend of the views. The
+ * source and both outputs must be disjoint and live through completion. CPU
+ * execution returns completed. CUDA queues work on the context stream, with
+ * no host transfer of the results. CPU callback exceptions may leave partial
+ * results. CUDA callbacks must not throw. Preparation and execution reject
+ * invalid extents or CPU policy with std::invalid_argument. Unrepresentable
+ * domain or scratch sizes are reported with std::overflow_error.
+ */
+template<class TPredicate, class TProjection>
+auto compact_transform(TPredicate aPredicate, TProjection aProjection)
+{
+	return detail::compact_record_algorithm<detail::compact_input::value, TPredicate, TProjection>{
+		aPredicate, aProjection, border_mode::clamp};
+}
+
+/**
+ * @brief Configure record compaction with callbacks receiving a pixel and its coordinate.
+ * @see compact_transform
+ */
+template<class TPredicate, class TProjection>
+auto compact_transform_position(TPredicate aPredicate, TProjection aProjection)
+{
+	return detail::compact_record_algorithm<detail::compact_input::position, TPredicate, TProjection>{
+		aPredicate, aProjection, border_mode::clamp};
+}
+
+/**
+ * @brief Configure record compaction with callbacks receiving a discrete image locator.
+ * @param aPredicate Pure callback selecting a locator's center.
+ * @param aProjection Pure callback projecting the neighborhood to a record.
+ * @param aBorder Rule applied outside the readable source region.
+ * @pre Outputs are disjoint from the entire readable region, including any
+ * surroundings retained by a bordered subview. With unchecked, every offset
+ * must address that readable region.
+ * @see compact_transform
+ */
+template<class TPredicate, class TProjection, detail::locator_border TBorder = border_mode>
+auto compact_transform_locator(TPredicate aPredicate, TProjection aProjection,
+	TBorder aBorder = border_mode::clamp)
+{
+	return detail::compact_record_algorithm<detail::compact_input::locator, TPredicate, TProjection, TBorder>{
+		aPredicate, aProjection, aBorder};
 }
 
 } // namespace iane

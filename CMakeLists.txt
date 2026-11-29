@@ -34,6 +34,12 @@ target_include_directories(iane INTERFACE
 
 # Require C++20 for consumers of the headers.
 target_compile_features(iane INTERFACE cxx_std_20)
+option(IANE_ENABLE_VULKAN "Enable Vulkan image transfers" OFF)
+if(IANE_ENABLE_VULKAN)
+	find_package(Vulkan REQUIRED)
+	add_library(iane_vulkan INTERFACE)
+	target_link_libraries(iane_vulkan INTERFACE iane Vulkan::Vulkan)
+endif()
 
 # Let CUDA propagate host/device flags correctly for INTERFACE targets
 set_target_properties(iane PROPERTIES

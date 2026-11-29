@@ -4,6 +4,7 @@
 
 add_executable(test_vector
 	test_vector.cpp
+	test_vector_header.cpp
 )
 
 target_link_libraries(test_vector PRIVATE

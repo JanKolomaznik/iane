@@ -34,17 +34,17 @@ struct position_transform {
 };
 
 // Pass a read-only source neighborhood to the callback for each output pixel.
-template<class TSource, class TFunction>
+template<class TSource, class TFunction, class TBorder>
 struct locator_transform {
 	TSource source;
 	TFunction function;
-	border_mode border;
+	[[no_unique_address]] TBorder border;
 
 	IANE_CUDA_HD_WARNING_DISABLE
 	template<class TValue>
 	IANE_DECL_HYBRID void operator()(TValue&& aDestination, const typename TSource::coord_t& aPosition)
 	{
-		static_cast<TValue&&>(aDestination) = function(image_locator<TSource>{source, aPosition, border});
+		static_cast<TValue&&>(aDestination) = function(image_locator<TSource, TBorder>{source, aPosition, border});
 	}
 };
 
@@ -88,17 +88,19 @@ auto transform_position(TSrc aSource, TDst aDestination, TFunction aFunction, vi
 
 /**
  * @brief Assign function(locator) to each output pixel using the supplied border rule.
- * @pre Source and destination must not overlap. CUDA views must remain
+ * @pre The destination must be disjoint from the entire readable source region,
+ * including the surroundings of a bordered subview. CUDA views must remain
  * valid through completion and the callable must support device execution.
+ * With unchecked, every offset must address the readable source region.
  */
-template<class TSrc, class TDst, class TFunction>
+template<class TSrc, class TDst, class TFunction, detail::locator_border TBorder = border_mode>
 requires concepts::TransformViews<TSrc, TDst>
 auto transform_locator(TSrc aSource, TDst aDestination, TFunction aFunction,
-	border_mode aBorder = border_mode::clamp, view_policy<TDst> aPolicy = {})
+	TBorder aBorder = border_mode::clamp, view_policy<TDst> aPolicy = {})
 {
 	detail::matching_dimensions(aSource, aDestination);
 	return for_each_position(aDestination,
-		detail::locator_transform<TSrc, TFunction>{aSource, aFunction, aBorder}, aPolicy);
+		detail::locator_transform<TSrc, TFunction, TBorder>{aSource, aFunction, aBorder}, aPolicy);
 }
 
 } // namespace iane

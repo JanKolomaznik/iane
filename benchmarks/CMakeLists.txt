@@ -5,3 +5,6 @@ foreach(benchmark IN ITEMS execution_policy convolution)
 	add_executable(${benchmark}_benchmark ${benchmark}.cu)
 	target_link_libraries(${benchmark}_benchmark PRIVATE iane)
 endforeach()
+
+add_executable(voxel_traversal_benchmark voxel_traversal.cpp)
+target_link_libraries(voxel_traversal_benchmark PRIVATE iane)

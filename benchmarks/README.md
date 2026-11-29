@@ -16,7 +16,9 @@ CUDA queues work on the supplied stream, which must stay alive until work
 completes. The CPU policy groups consecutive coordinates in batches of at most
 `grain_size` pixels and uses at most `threads` workers, including the calling
 thread. It assigns contiguous groups of batches to workers and creates
-temporary C++20 threads per call. Parallel callbacks may run in any order
+temporary C++20 threads per call with the policies above. A [reusable CPU
+executor](../docs/cpu_executor.md) can also supply the background threads.
+Parallel callbacks may run in any order
 and must synchronize access to shared state. Each worker receives its own
 callable copy.
 
@@ -46,3 +48,27 @@ compute timing. The benchmark reports them separately.
 
 Build with `-DIANE_BUILD_BENCHMARKS=ON` and run
 `./build-bench/benchmarks/convolution_benchmark`.
+
+## Repeated voxel traversal benchmark
+
+`voxel_traversal_benchmark` increments every voxel of a host block on each
+`for_each` call. It measures 500 consecutive synchronous passes on a 32³
+block and a 62³ block. Each size runs serially, with per-call threads, and
+with a reusable executor. Both parallel modes use four workers including
+the caller and all modes use a grain size of 1024. The same pool serves
+both block sizes.
+
+`compute_ms` reports minimum, median and maximum wall-clock time per batch
+of 500 passes across five samples. A warm-up batch precedes the samples.
+Timing includes traversal, scheduling, completion and thread creation for
+the per-call mode. `pool_setup_ms` reports executor construction separately.
+Block allocation, zeroing and the final per-voxel count check are outside
+the timing.
+
+This standalone CPU benchmark builds with or without CUDA enabled.
+
+```sh
+cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release -DIANE_ENABLE_CUDA=OFF -DIANE_BUILD_BENCHMARKS=ON
+cmake --build build-bench --target voxel_traversal_benchmark
+./build-bench/benchmarks/voxel_traversal_benchmark
+```

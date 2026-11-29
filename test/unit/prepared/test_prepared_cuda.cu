@@ -7,6 +7,7 @@
 #include "real_fft_cases.hpp"
 #endif
 #include "composition_cases.hpp"
+#include "record_compaction_cases.hpp"
 
 BOOST_AUTO_TEST_CASE(preparation_runs_once) { prepared_tests::check_prepared_runs(iane::backend::cuda); }
 
@@ -45,4 +46,9 @@ BOOST_AUTO_TEST_CASE(multilevel_wavelet_pyramid)
 BOOST_AUTO_TEST_CASE(multilevel_wavelet_round_trip)
 {
 	prepared_tests::check_multilevel_reconstruction(iane::backend::cuda);
+}
+
+BOOST_AUTO_TEST_CASE(stable_record_compaction_and_bordered_crops)
+{
+	prepared_tests::check_record_algorithms(iane::backend::cuda);
 }

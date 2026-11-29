@@ -4,12 +4,66 @@
 #include <iane/view/procedural.hpp>
 
 #include <atomic>
+#include <cstdint>
 #include <limits>
+#include <vector>
 
 namespace iane {
 namespace detail {
 
-// Increment the selected bin using the backend's atomic operation.
+template<class TCount>
+concept histogram_counter = std::same_as<TCount, unsigned int> || std::same_as<TCount, std::uint64_t>;
+
+template<histogram_counter TCount>
+void merge_histogram_count(TCount& aTotal, TCount aPartial)
+{
+	if (aPartial > std::numeric_limits<TCount>::max() - aTotal) {
+		throw std::overflow_error("Histogram bin exceeds counter capacity");
+	}
+	aTotal += aPartial;
+}
+
+template<class TSource, class TBins, class TBin>
+cpu_execution histogram_cpu(TSource aSource, TBins aBins, TBin aBin,
+	std::size_t aCount, std::size_t aBinCount, cpu_policy aPolicy)
+{
+	using counter_t = typename TBins::value_type;
+	const auto workers = cpu_worker_count(aCount, aPolicy);
+	for (std::size_t i = 0; i < aBinCount; ++i) {
+		aBins[static_cast<int>(i)] = counter_t{0};
+	}
+
+	// Bound total scratch, with padding to keep nearby workers' hot bins apart.
+	constexpr std::size_t scratch_limit = 1024 * 1024;
+	const auto stride = aBinCount + 64 / sizeof(counter_t);
+	const bool use_local = workers > 1 && aBinCount != 0 &&
+		stride <= scratch_limit / sizeof(counter_t) / workers;
+	std::vector<counter_t> local(use_local ? workers * stride : 0);
+	auto visit = [=, &local](const typename TSource::coord_t& aPosition, std::size_t aWorker) mutable {
+		const auto index = static_cast<std::uintmax_t>(aBin(aSource[aPosition]));
+		if (index < aBinCount) {
+			if (use_local) {
+				++local[aWorker * stride + index];
+			} else if (workers == 1) {
+				++aBins[static_cast<int>(index)];
+			} else {
+				std::atomic_ref<counter_t>(aBins[static_cast<int>(index)]).fetch_add(1, std::memory_order_relaxed);
+			}
+		}
+	};
+	visit_cpu_coordinates<TSource, true>(aSource.dimensions(), aCount, workers, aPolicy, visit);
+	if (use_local) {
+		for (std::size_t worker = 0; worker < workers; ++worker) {
+			for (std::size_t index = 0; index < aBinCount; ++index) {
+				merge_histogram_count(aBins[static_cast<int>(index)], local[worker * stride + index]);
+			}
+		}
+	}
+	return {};
+}
+
+#if defined(__CUDACC__)
+// Increment a device bin using the existing unsigned int CUDA atomic path.
 template<class TSource, class TBins, class TBin>
 struct histogram_visit {
 	TSource source;
@@ -20,16 +74,15 @@ struct histogram_visit {
 	IANE_CUDA_HD_WARNING_DISABLE
 	IANE_DECL_HYBRID void operator()(const typename TSource::coord_t& aPosition)
 	{
-		const auto index = static_cast<std::size_t>(bin(source[aPosition]));
-		if (index < size) {
 #if defined(__CUDA_ARCH__)
+		const auto index = static_cast<std::uintmax_t>(bin(source[aPosition]));
+		if (index < size) {
 			atomicAdd(&bins[static_cast<int>(index)], 1u);
-#else
-			std::atomic_ref<unsigned int>(bins[static_cast<int>(index)]).fetch_add(1, std::memory_order_relaxed);
-#endif
 		}
+#endif
 	}
 };
+#endif
 
 // Read the cumulative counts and derive one normalized equalization entry.
 template<class TCdf>
@@ -76,9 +129,13 @@ struct lookup_pixel {
 } // namespace detail
 
 /**
- * @brief Replace the counts in a 1D unsigned int histogram.
+ * @brief Replace the counts in a 1D histogram, including zeroing bins for empty input.
+ * CPU accepts unsigned int and std::uint64_t. CUDA accepts unsigned int.
+ * Supporting CUDA std::uint64_t requires a device atomic increment for that
+ * representation, which may differ from CUDA's unsigned long long overload.
  * @param aSource Readable input, disjoint from the bins.
- * @param aBins Distinct counters on the source backend, aligned for atomic access.
+ * @param aBins Distinct counters on the source backend, aligned for atomic access
+ * when using CUDA or parallel CPU.
  * @param aBin Pure integral bin mapper. Out-of-range indices are ignored.
  * @param aPolicy Backend scheduling and stream policy.
  * @return Completion handle. Keep storage alive through completion.
@@ -88,17 +145,33 @@ template<concepts::ReadableView TSource, concepts::ViewDomain TBins, class TBin>
 requires concepts::SameViewBackend<TSource, TBins> && (TBins::dimension == 1) &&
 	std::same_as<typename TBins::coord_t, int> &&
 	std::integral<std::invoke_result_t<TBin&, typename TSource::value_type>> &&
-	requires(TBins aBins) { { aBins[0] } -> std::same_as<unsigned int&>; }
+	detail::histogram_counter<typename TBins::value_type> &&
+	requires(TBins aBins) { { aBins[0] } -> std::same_as<typename TBins::value_type&>; }
 auto histogram(TSource aSource, TBins aBins, TBin aBin, view_policy<TBins> aPolicy = {})
 {
 	const auto count = math::detail::element_count<TSource::dimension>(aSource.dimensions());
-	if (count > std::numeric_limits<unsigned int>::max()) {
+	using counter_t = typename TBins::value_type;
+	if (count > std::numeric_limits<counter_t>::max()) {
 		throw std::overflow_error("Histogram source exceeds counter capacity");
 	}
 	const auto size = math::detail::element_count<1>(aBins.dimensions());
-	copy(constant_view(aBins, 0u), aBins, aPolicy);
-	return detail::visit_coordinates(aSource,
-		detail::histogram_visit<TSource, TBins, TBin>{aSource, aBins, aBin, size}, aPolicy);
+	if constexpr (std::same_as<view_policy<TBins>, cpu_policy> && concepts::HostView<TBins>) {
+		return detail::histogram_cpu(aSource, aBins, aBin, count, size, aPolicy);
+	}
+#if defined(__CUDACC__)
+	else if constexpr (std::same_as<counter_t, unsigned int>) {
+		copy(constant_view(aBins, 0u), aBins, aPolicy);
+		return detail::visit_coordinates(aSource,
+			detail::histogram_visit<TSource, TBins, TBin>{aSource, aBins, aBin, size}, aPolicy);
+	} else {
+		static_assert(std::same_as<counter_t, unsigned int>,
+			"CUDA histogram requires unsigned int bins; std::uint64_t bins are supported on CPU");
+	}
+#else
+	else {
+		static_assert(concepts::HostView<TBins>, "Device histogram requires CUDA compilation");
+	}
+#endif
 }
 
 /**

@@ -31,3 +31,56 @@
 - Write code documentation, comments and example documentation in English. Use Doxygen comments for public types, functions and concepts. Describe the contract and use tags such as `@param`, `@tparam`, `@return` and `@throws` when relevant.
 - Document constraints callers need to use an API correctly. Include ownership and view lifetime, supported layouts and backends, aliasing, boundary behavior, numerical guarantees and asynchronous completion where applicable. Use implementation comments to explain decisions that are hard to infer from the code.
 - Add a short English comment above internal helper types explaining their role in the implementation. Use ordinary comments for these helpers.
+
+## Function Design and Levels of Abstraction
+
+### Single Level of Abstraction
+
+- Each function or method should operate at a single, consistent level of abstraction.
+- Do not mix high-level orchestration or domain logic with low-level implementation details within the same function.
+- High-level functions should primarily describe **what** is being done, while lower-level functions should describe **how** it is done.
+- Extract coherent low-level operations into appropriately named helper functions.
+- A function should read as a sequence of meaningful operations at a consistent conceptual level.
+
+### Control Flow
+
+- Loops and conditionals are acceptable at any abstraction level, provided they operate at the same conceptual level as the surrounding code.
+- Avoid embedding low-level iteration, indexing, numerical calculations, data transformations, or bookkeeping directly into high-level orchestration functions.
+- Prefer early returns and guard clauses over deeply nested control flow.
+- Use standard library algorithms and ranges where they express the intent more clearly than explicit loops.
+
+### Local Variables and Intermediate State
+
+- Keep local variables close to their point of use and limit their scope.
+- Avoid accumulating numerous primitive local variables in high-level functions.
+- Encapsulate temporary variables and intermediate computational state within the functions responsible for the corresponding computation.
+- When multiple values represent a cohesive domain concept, consider introducing a meaningful struct or value type instead of passing unrelated primitive values between functions.
+- Prefer returning meaningful result objects over using multiple output parameters.
+
+### Function Decomposition
+
+- Extract code based on semantic responsibility and abstraction level, not merely line count or code duplication.
+- A coherent operation may deserve its own function even if it is called only once.
+- Function names should communicate intent rather than implementation mechanics.
+- Prefer private member functions or translation-unit-local free functions for implementation details.
+- Use free functions when an operation does not require access to object state.
+- Avoid unnecessary fragmentation, trivial forwarding functions, and abstractions that introduce indirection without improving readability.
+
+### Readability and Code Organization
+
+- Follow the Stepdown Rule: organize code so that higher-level operations can be understood without inspecting their implementation details.
+- Where practical, arrange function definitions from higher-level operations to lower-level implementation details.
+- Use function and type names to make the intent of the code explicit rather than relying on comments to explain blocks of implementation.
+- Prefer code that can be understood locally without tracking unrelated intermediate state throughout a function.
+- Do not sacrifice clarity merely to reduce the number of functions or lines of code.
+
+### Code Review Criteria
+
+When writing or modifying a function, verify that:
+
+- All operations belong to approximately the same level of abstraction.
+- The function has a clear and cohesive responsibility.
+- Implementation details do not obscure the main execution flow.
+- Temporary state is appropriately encapsulated.
+- Extracted functions represent meaningful operations rather than arbitrary fragments of code.
+- The caller can understand what a function does without knowing how it is implemented.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <iane/config.hpp>
+#include <iane/execution/cpu_executor.hpp>
 
 #include <cstddef>
 
@@ -13,13 +14,16 @@ namespace iane {
 
 /**
  * @brief Run host traversal synchronously with at most the requested workers.
- * @pre Both fields must be positive. A single worker preserves traversal order.
+ * @pre Thread count and grain size must be positive. A single worker preserves traversal order.
  * Parallel invocations may run concurrently in any order. Each worker has
  * its own callable copy. Any shared state accessed by the callable must be safe.
+ * With an executor, capacity also limits the worker count and nested calls
+ * using the same executor run serially.
  */
 struct cpu_policy {
 	std::size_t threads = 1; ///< Maximum number of workers, including the calling thread.
 	std::size_t grain_size = 4096; ///< Maximum number of coordinates per task.
+	cpu_executor* executor = nullptr; ///< Borrowed executor, valid through the call.
 };
 
 /// Synchronous host execution and its already-completed result.
