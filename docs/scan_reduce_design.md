@@ -1,25 +1,45 @@
-# Prepared scan and reduce
+# Scan and reduce
 
 Include `<iane/algorithms/scan.hpp>` and `<iane/algorithms/reduce.hpp>`.
-The example uses the same API with CPU and CUDA execution contexts.
+Scans and reductions use the same API on CPU and CUDA.
+
+## Direct inclusive scans
+
+```cpp
+iane::inclusive_scan_along<0>(pixels, sums, plus_u64, std::uint64_t{0}, policy);
+iane::inclusive_scan_along<1>(sums, sums, plus_u64, std::uint64_t{0}, policy).wait();
+```
+
+A direct call needs no execution context, preparation or scratch. Use
+`inclusive_scan` to scan the whole view. The destination must be readable
+because it also stores intermediate values. Source and destination can refer
+to exactly the same elements, as in the second call above.
+
+For input rows `[1, 2, 3]` and `[4, 5, 6]`, the first call writes
+`[1, 3, 6]` and `[4, 9, 15]`. The second call writes `[1, 3, 6]` and
+`[5, 12, 21]`. Use [`integral_image`](integral_images.md) for a table with a
+zero border and constant-time box sums.
+
+## Prepared operations
+
+Prepare an operation to use exclusive scans, reductions or a destination that
+cannot be read. A prepared operation can be reused with views of the same shape.
 
 ```cpp
 auto exec = iane::make_execution_context(policy);
 
-// Input pixels and both uint64_t outputs have the same 2D extents.
-auto rows = exec.prepare(
-    iane::inclusive_scan_along<0>(plus_u64, std::uint64_t{0}), pixels, row_sums);
-auto columns = exec.prepare(
-    iane::inclusive_scan_along<1>(plus_u64, std::uint64_t{0}), row_sums, integral);
+auto offsets = exec.prepare(
+    iane::exclusive_scan(plus_u64, std::uint64_t{0}), counts, positions);
+auto total = exec.prepare(
+    iane::reduce(plus_u64, std::uint64_t{0}), counts, scalar);
 
-exec.run(rows, pixels, row_sums);
-exec.run(columns, row_sums, integral).wait();
+exec.run(offsets, counts, positions);
+exec.run(total, counts, scalar).wait();
 ```
 
 Here `plus_u64` is a host/device callable taking two unsigned 64-bit values.
-The result at `(x, y)` sums the input rectangle from `(0, 0)` through
-`(x, y)`, inclusive. For input rows `[1, 2, 3]` and `[4, 5, 6]`,
-the output rows are `[1, 3, 6]` and `[5, 12, 21]`.
+For counts `[2, 3, 5]`, the scan writes `[0, 2, 5]` and the reduction
+writes `10`.
 
 ## Operations
 
@@ -41,9 +61,10 @@ Require a pure associative operation for scan. Preserve operand order while
 allowing regrouping. Also require commutativity for reduce, so the backend can
 reorder operands. Floating-point results may differ across backends or worker
 counts. Support readable expressions and strided inputs and outputs through
-logical coordinates. Require distinct writable output locations and disjoint
-input and output storage. The accumulator must be trivially copyable with
-fundamental alignment.
+logical coordinates. Require distinct writable output locations. A scan can
+write to exactly the same element that it reads at each coordinate. Other
+overlap is unsupported. Reductions require disjoint input and output storage.
+The accumulator must be trivially copyable with fundamental alignment.
 
 ## Execution and scratch
 
@@ -58,20 +79,26 @@ A prepared operation can reuse its reservation with new views of the same types,
 extents and supported layouts. Keep the operation configuration in the prepared
 state. Keep temporary storage in the context and suballocate it on each run.
 Two sequential operations share a reservation sized to the larger requirement.
-The row sums in the example are an intermediate image passed explicitly between
-operations. CUDA runs queue on the context stream, with the existing lifetime
+CUDA runs queue on the context stream, with the existing lifetime
 and completion rules from [Prepared algorithms](prepared_algorithms.md).
 
-The serial CPU path needs no algorithm scratch. With multiple workers, CPU
-axis operations assign whole lines when enough lines are available. Otherwise
-they split long lines into chunks using the CPU policy's grain size. Full-view
-operations use the same chunking with a single logical line. CUDA submits
-independent chunks of up to 128 elements.
+The implementation chooses how to divide each operation from its shape and
+backend. These choices can affect floating-point grouping.
 
-When a line has multiple chunks, the first pass computes chunk totals.
-For reductions, a second pass combines them into one result per line. For
-scans, the second pass computes the carry into each chunk, and a final pass
-rereads source elements and writes prefixes starting with those carries.
-Only the first carry starts with `init`. Scratch holds one accumulator per
-chunk, reused for carries. The carry pass processes each line's chunk totals
-in order. Single-chunk lines write their output directly without scratch.
+- With enough independent lines, each line runs sequentially and different
+  lines run in parallel. No scratch is needed. On CPU, inclusive scans along
+  higher axes process adjacent lines together when the destination is readable.
+- With fewer lines, long lines are divided into chunks. CPU work uses chunks no
+  smaller than the policy's grain size and limits their number using the thread
+  count. CUDA balances work inside chunks against combining their results.
+
+Chunked inclusive scans with a readable destination first scan each chunk into
+the destination. One task per line then combines the last elements of its
+chunks. Finally, independent chunk tasks add the preceding result to their
+other elements. The source is read once and no scratch is needed.
+
+Other chunked operations first store one total per chunk in scratch. A second
+pass combines totals, in order, for each line. Scans then read the source again
+and write prefixes using these carries. Only the first carry starts with
+`init`. Every source element is read before the corresponding destination is
+written, so exact in-place operation is also safe.

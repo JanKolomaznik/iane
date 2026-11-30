@@ -20,6 +20,9 @@ graphs for classes, header dependencies and directories.
 - [CUDA texture images](docs/cuda_texture_images.md)
 - [Vulkan images and transfers](docs/vulkan_images.md)
 - [Prepared algorithms and shared scratch](docs/prepared_algorithms.md)
+- [Scan and reduce](docs/scan_reduce_design.md)
+- [Integral images](docs/integral_images.md)
+- [Predicate checks](docs/any_of.md)
 
 ## Deconvolution examples
 
