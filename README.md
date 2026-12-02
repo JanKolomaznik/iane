@@ -23,6 +23,7 @@ graphs for classes, header dependencies and directories.
 - [Scan and reduce](docs/scan_reduce_design.md)
 - [Integral images](docs/integral_images.md)
 - [Predicate checks](docs/any_of.md)
+- [PatchMatch correspondence search](docs/patch_match.md)
 
 ## Deconvolution examples
 

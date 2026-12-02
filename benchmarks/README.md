@@ -72,3 +72,17 @@ cmake -S . -B build-bench -DCMAKE_BUILD_TYPE=Release -DIANE_ENABLE_CUDA=OFF -DIA
 cmake --build build-bench --target voxel_traversal_benchmark
 ./build-bench/benchmarks/voxel_traversal_benchmark
 ```
+
+## PatchMatch benchmark
+
+`patch_match_benchmark` searches a 1024 × 768 smooth-noise image against a
+copy shifted by (13, −7). Every sample initializes the field randomly and runs
+five iterations. It covers the `jump_flood`, `checkerboard` and `scanline`
+schedules, patch radii 2 and 3, and k = 1 and 4. CPU runs use all hardware
+threads through a reusable executor with one measured run. CUDA uses one
+warm-up and three measured runs and skips `scanline`. Each configuration
+prints `exact_fraction`, the share of interior queries whose best candidate is
+the exact shift. Field download and the check are outside the timings.
+
+Build with `-DIANE_BUILD_BENCHMARKS=ON` and run
+`./build-bench/benchmarks/patch_match_benchmark`.
