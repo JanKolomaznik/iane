@@ -35,3 +35,8 @@ BOOST_AUTO_TEST_CASE(nearest_uses_outer_corner_coordinates)
 	BOOST_TEST(linear.sample(3.0f) == 20.0f);
 	BOOST_TEST(linear.sample(std::numeric_limits<float>::infinity()) == 0.0f);
 }
+
+BOOST_AUTO_TEST_CASE(kernel_samplers_interpolate_texels)
+{
+	resample_tests::check_kernel_sampling(iane::backend::cpu);
+}

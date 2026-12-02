@@ -37,6 +37,10 @@ extent. Progress, cancellation and timing belong to the caller between runs.
 Similarity-transform and stereo-plane candidates fit the same concepts as new
 spaces; they are not implemented yet.
 
+TODO: Everything here is 2D. A rank-generic version would start with random
+search and the jump-flood schedule, which extend to neighbors at ±step on every
+axis; checkerboard and scanline would stay 2D-only.
+
 ## Spaces
 
 `candidate_space` requires a `candidate_t` with `==`, and pure members
@@ -117,6 +121,16 @@ iteration and pass. Results do not depend on thread count, grain size or
 launch shape. CPU and CUDA give the same candidates for the same schedule up
 to floating-point evaluation of the cost; the tests observe identical matches
 and cost differences below 1e-6. `scanline_rows` changes results.
+
+Applications that own all memory can skip `execution_context`: call
+`patch_match(...).prepare(queries, field, policy)`, which validates options and
+allocates nothing, then `state.run(queries, field, scratch, policy)` with an
+`iane::scratch_space<policy>` over at least `state.scratch_bytes()` bytes of their
+own memory. Preparing is cheap, so a state can be prepared for each search. A state counts its
+iterations, and the scanline sweep direction alternates with them, so set
+`search_options::first_iteration` to the number of iterations already run when
+each run uses a newly prepared state. Otherwise every run sweeps forward only and
+candidates never propagate up or to the left.
 
 The space, cost, queries and field must stay valid through completion. The
 field must not alias storage read by the cost. Submit to a context from one

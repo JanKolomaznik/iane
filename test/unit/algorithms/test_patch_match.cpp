@@ -114,3 +114,43 @@ BOOST_AUTO_TEST_CASE(results_do_not_depend_on_thread_count)
 		}
 	}
 }
+
+// Runs of newly prepared states continue one schedule when they pass the iterations already performed.
+BOOST_AUTO_TEST_CASE(first_iteration_continues_a_schedule_across_prepared_states)
+{
+	using namespace patch_tests;
+	const coord_t extent{48, 40};
+	const auto source = noise_image(extent, 40);
+	const auto target = noise_image(extent, 41);
+	const auto space = make_space(source.const_view(), 2);
+	const auto cost = make_cost(target.const_view(), source.const_view(), 2);
+	const iane::patch::all_queries queries{extent};
+	for (const auto order : {schedule::scanline, schedule::checkerboard, schedule::jump_flood}) {
+		const iane::patch::search_options options{.schedule = order, .seed = 9, .rescore = false, .scanline_rows = 8};
+		field_t<1> once(extent), split(extent);
+		iane::patch::initialize(space, cost, queries, once.view(), 3, {});
+		iane::patch::initialize(space, cost, queries, split.view(), 3, {});
+		auto context = iane::make_execution_context();
+		auto whole = options;
+		whole.iterations = 3;
+		auto operation = context.prepare(iane::patch::patch_match(space, cost, whole), queries, once.view());
+		context.run(operation, queries, once.view());
+		for (std::uint32_t iteration = 0; iteration < 3; ++iteration) {
+			auto step = options;
+			step.first_iteration = iteration;
+			auto prepared = context.prepare(iane::patch::patch_match(space, cost, step), queries, split.view());
+			context.run(prepared, queries, split.view());
+		}
+		int different = 0;
+		for (int y = 0; y < extent[1]; ++y) {
+			for (int x = 0; x < extent[0]; ++x) {
+				const auto& first = once.const_view()[coord_t{x, y}];
+				const auto& second = split.const_view()[coord_t{x, y}];
+				different += !(first.candidate[0] == second.candidate[0]) || first.cost[0] != second.cost[0];
+			}
+		}
+		BOOST_TEST_CONTEXT("schedule " << static_cast<int>(order)) {
+			BOOST_TEST(different == 0);
+		}
+	}
+}

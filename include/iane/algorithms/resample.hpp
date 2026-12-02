@@ -39,6 +39,21 @@ struct resample_pixel {
  * both coordinate spaces use the outer corner as zero. Ranks may differ.
  * Filtering and boundaries follow the source. Keep all borrowed storage
  * alive through completion. Source and destination storage must be disjoint.
+ *
+ * Use resample for geometric mappings: shifts, affine or projective warps,
+ * deformation fields, crops and slices of volumes. Each destination pixel is
+ * one point sample of the source, taken in a single pass without intermediate
+ * storage. The sampler does not know the map's local scale, so kernels are
+ * evaluated at unit width: enlarging and moderate warps interpolate well, but
+ * a map that shrinks reads only the taps near each mapped point and aliases.
+ * To change the size of an image or volume, especially to shrink it or build
+ * pyramids, use resize() from <iane/algorithms/resize.hpp>, which widens the
+ * kernel by the shrink ratio.
+ *
+ * TODO: Antialiased resampling for shrinking maps. A sampler with a per-sample
+ * footprint, for example derived from the map's Jacobian, would widen the kernel
+ * where the map shrinks. Its non-separable cost grows with the square of the
+ * shrink ratio.
  */
 template<concepts::InterpolatedView TSource, concepts::ViewDomain TDst, class TMap>
 requires concepts::SameViewBackend<TSource, TDst> &&

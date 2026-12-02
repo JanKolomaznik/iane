@@ -38,3 +38,8 @@ BOOST_AUTO_TEST_CASE(resample_point_texture_and_software_nearest)
 	BOOST_TEST(output.pointer()[0] == 11);
 	BOOST_TEST(output.pointer()[1] == 13);
 }
+
+BOOST_AUTO_TEST_CASE(kernel_samplers_interpolate_texels)
+{
+	resample_tests::check_kernel_sampling(iane::backend::cuda);
+}

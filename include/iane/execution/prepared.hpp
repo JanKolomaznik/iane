@@ -75,6 +75,19 @@ struct scratch_deleter {
 } // namespace detail
 
 /**
+ * @brief Carve temporary images out of caller-owned memory when running a prepared state directly.
+ * @tparam TPolicy cpu_policy for host memory or cuda_policy for device memory.
+ *
+ * Construct it with `(pointer, bytes)` and pass it to `state.run(source, destination, scratch, policy)`
+ * of a state returned by an algorithm's `prepare(source, destination, policy)`. Reserve at least the
+ * state's `scratch_bytes()`. The memory must stay valid and unused by others through completion. Use
+ * this when an application owns all allocations; execution_context allocates the scratch itself.
+ * A run that needs more than the reservation throws std::length_error.
+ */
+template<class TPolicy>
+using scratch_space = detail::scratch_space<TPolicy>;
+
+/**
  * @brief Prepare and run algorithms with one shared scratch allocation.
  *
  * Calls on a context must be serialized by the caller. CUDA contexts borrow

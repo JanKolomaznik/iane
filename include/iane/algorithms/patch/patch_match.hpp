@@ -30,6 +30,9 @@ enum class schedule {
 };
 
 /// Parameters of a PatchMatch search.
+// TODO: PatchMatch is 2D only (spaces, costs, fields, votes, resample_field). Generalize to any rank starting
+// with random search and the jump-flood schedule, which extend naturally (neighbors at +-step on every axis);
+// checkerboard and scanline would stay 2D-only.
 struct search_options {
 	patch::schedule schedule = schedule::automatic;
 	int iterations = 1; ///< Iterations performed by each run.
@@ -38,6 +41,12 @@ struct search_options {
 	bool rescore = true; ///< Re-evaluate stored candidates before the first iteration of each run.
 	int scanline_rows = 64; ///< Rows per independent stripe of the scanline schedule.
 	int jump_start = 0; ///< First jump-flood distance. Zero selects the largest power of two below half the extent.
+	/**
+	 * Number of the prepared state's first iteration. The scanline sweep direction and the random streams depend
+	 * on the iteration number, so a caller that prepares a new state for each run continues one schedule by
+	 * passing the number of iterations already performed. A state that is run repeatedly counts on by itself.
+	 */
+	std::uint32_t first_iteration = 0;
 };
 
 /// Select every query of the field.
@@ -455,7 +464,7 @@ struct search_algorithm {
 		const auto extent = aField.dimensions();
 		const math::vec2i size{extent[0], extent[1]};
 		return search_state<TSpace, TCost, TQueries, TField, TPolicy>{space, cost, resolved, size,
-			first_jump(size), 0};
+			first_jump(size), options.first_iteration};
 	}
 
 private:
