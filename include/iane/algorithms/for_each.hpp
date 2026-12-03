@@ -1,6 +1,7 @@
 #pragma once
 
 #include <iane/concepts/view.hpp>
+#include <iane/execution/backend.hpp>
 #include <iane/execution/context.hpp>
 #include <iane/locator/image_locator.hpp>
 #include <iane/math/index.hpp>
@@ -199,24 +200,6 @@ cuda_execution visit_coordinates(TView aView, TFunction aFunction, cuda_policy a
 #endif
 
 } // namespace detail
-
-/// Execution policy deduced from a view's backend tag.
-template<concepts::AnyView TView>
-using view_policy =
-#if defined(__CUDACC__)
-	std::conditional_t<concepts::DeviceView<TView>, cuda_policy, cpu_policy>;
-#else
-	cpu_policy;
-#endif
-
-/// Completion handle associated with a view's backend.
-template<concepts::AnyView TView>
-using view_execution =
-#if defined(__CUDACC__)
-	std::conditional_t<concepts::DeviceView<TView>, cuda_execution, cpu_execution>;
-#else
-	cpu_execution;
-#endif
 
 /**
  * @brief Visit each pixel with its value or reference and coordinate.

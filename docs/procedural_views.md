@@ -33,6 +33,29 @@ and CUDA completion. Index only within the view's extents. Materializing with
 `copy` evaluates the expression in a single traversal without intermediate
 image buffers. The aliasing rules of `copy` apply to each operand.
 
+## Index domains
+
+`iane::index_view<tDim>(size)` is a host view without storage whose pixel is
+its own coordinate. Use it as a domain when there is no image to iterate,
+for example to run independent tasks in parallel or to generate a volume:
+
+```cpp
+iane::for_each_position(iane::index_view<1>(task_count), [&](int, int aTask) {
+	run_task(aTask);
+}, policy).wait();
+auto ramp = iane::generate_view(iane::index_view<3>(size), height_of);
+```
+
+`iane::device_index_view<tDim>(size)` is the CUDA counterpart. Both validate
+that the extents are nonnegative. The views own only the extents, so they can
+be copied freely.
+
+`<iane/math/linear_index.hpp>` converts between coordinates and packed linear
+indices with the first axis changing fastest. `iane::math::linear_index(position,
+size)` returns the index of a coordinate and
+`iane::math::coordinate_at<tDim>(index, size)` returns the coordinate of an
+index. Both require positions inside the extents and do not check them.
+
 ## Arithmetic
 
 Include `<iane/view/algebra.hpp>` for pointwise `+`, `-`, `*` and `/`.

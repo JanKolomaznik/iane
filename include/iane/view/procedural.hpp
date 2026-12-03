@@ -1,6 +1,7 @@
 #pragma once
 
 #include <iane/concepts/view.hpp>
+#include <iane/math/coord_traits.hpp>
 #include <iane/math/index.hpp>
 
 #include <utility>
@@ -80,7 +81,48 @@ struct zipped_pixel {
 	}
 };
 
+// Storage-free domain whose pixel at each coordinate is the coordinate itself.
+template<int tDim, bool tHost>
+struct index_domain : procedural_backend<tHost> {
+	using coord_t = typename math::dim_traits<tDim>::coord_t;
+	using extents_t = typename math::dim_traits<tDim>::extents_t;
+	using value_type = coord_t;
+	static constexpr int dimension = tDim;
+
+	extents_t size;
+
+	IANE_DECL_HYBRID extents_t dimensions() const { return size; }
+	IANE_DECL_HYBRID coord_t operator[](const coord_t& aPosition) const { return aPosition; }
+};
+
 } // namespace detail
+
+/**
+ * @brief Host view without storage whose pixel at each coordinate is that coordinate.
+ * @tparam tDim Rank of the domain.
+ * @param aSize Nonnegative extents.
+ * @return Read-only host view that owns only its extents. Use it as the domain
+ * of `for_each_position`, `generate_view` or other algorithms.
+ * @throws std::invalid_argument For negative extents.
+ * @throws std::overflow_error If the element count does not fit in `std::size_t`.
+ */
+template<int tDim>
+auto index_view(const typename math::dim_traits<tDim>::extents_t& aSize)
+{
+	math::detail::element_count<tDim>(aSize);
+	return detail::index_domain<tDim, true>{{}, aSize};
+}
+
+/**
+ * @brief CUDA view without storage whose pixel at each coordinate is that coordinate.
+ * @copydetails index_view
+ */
+template<int tDim>
+auto device_index_view(const typename math::dim_traits<tDim>::extents_t& aSize)
+{
+	math::detail::element_count<tDim>(aSize);
+	return detail::index_domain<tDim, false>{{}, aSize};
+}
 
 /**
  * @brief Generate values on demand from coordinates.

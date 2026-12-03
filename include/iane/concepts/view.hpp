@@ -37,7 +37,19 @@ concept DeviceView = requires { typename TView::is_device_view_tag; };
 
 /**
  * @ingroup iane_view_concepts
- * @brief A view with at least one supported execution tag.
+ * @brief A view of Vulkan buffer or image memory.
+ * @tparam TView Candidate exposing the nested is_vulkan_view_tag type.
+ *
+ * Vulkan views currently support transfers only. They are not part of
+ * AnyView until Vulkan algorithms can execute them, so generic algorithms
+ * reject them at overload resolution.
+ */
+template<class TView>
+concept VulkanView = requires { typename TView::is_vulkan_view_tag; };
+
+/**
+ * @ingroup iane_view_concepts
+ * @brief A view with at least one execution tag that algorithms can run.
  * @tparam TView Candidate view type.
  */
 template<class TView>
