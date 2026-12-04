@@ -4,7 +4,9 @@
 #include <iane/math/offset.hpp>
 
 #include <concepts>
+#include <cstring>
 #include <stdexcept>
+#include <type_traits>
 
 namespace iane {
 
@@ -16,6 +18,52 @@ struct copy_value {
 	IANE_DECL_HYBRID TElement&& operator()(TElement&& aValue) const { return static_cast<TElement&&>(aValue); }
 };
 
+// Host views over strided memory, whose pixels a copy can move as raw bytes.
+template<class TSrc, class TDst>
+concept raw_host_copy = requires(const TSrc& aSource, const TDst& aDestination) {
+	{ aSource.pointer() };
+	{ aSource.strides() } -> std::same_as<typename TSrc::extents_t>;
+	{ aDestination.pointer() };
+	{ aDestination.strides() } -> std::same_as<typename TDst::extents_t>;
+} && std::same_as<std::remove_const_t<typename TSrc::value_type>, std::remove_const_t<typename TDst::value_type>> &&
+	std::is_trivially_copyable_v<typename TDst::value_type>;
+
+// Rows shorter than this copy faster pixel by pixel than through a memmove call.
+inline constexpr std::size_t min_raw_row_bytes = 64;
+
+// Copy each row with memmove when both views store the first axis contiguously.
+// Return false without writing when a row is strided or short.
+template<class TSrc, class TDst>
+bool copy_contiguous_rows(const TSrc& aSource, const TDst& aDestination)
+{
+	using math::detail::axis;
+	constexpr int dimension = TSrc::dimension;
+	constexpr auto element_size = sizeof(typename TDst::value_type);
+	const auto size = matching_dimensions(aSource, aDestination);
+	const auto source_strides = aSource.strides();
+	const auto destination_strides = aDestination.strides();
+	if (static_cast<std::size_t>(axis(source_strides, 0)) != element_size ||
+	    static_cast<std::size_t>(axis(destination_strides, 0)) != element_size) {
+		return false;
+	}
+	if (math::detail::element_count<dimension>(size) == 0) {
+		return true;
+	}
+	const auto row_bytes = static_cast<std::size_t>(axis(size, 0)) * element_size;
+	if (row_bytes < min_raw_row_bytes) {
+		return false;
+	}
+	const auto* source = reinterpret_cast<const char*>(aSource.pointer());
+	auto* destination = reinterpret_cast<char*>(aDestination.pointer());
+	typename TSrc::coord_t position{};
+	do {
+		// memmove keeps a copy onto exactly the same view defined.
+		std::memmove(destination + math::offset_in_strided_memory(destination_strides, position),
+			source + math::offset_in_strided_memory(source_strides, position), row_bytes);
+	} while (math::detail::advance_row<dimension>(position, size));
+	return true;
+}
+
 } // namespace detail
 
 /**
@@ -24,11 +72,21 @@ struct copy_value {
  * @throws std::invalid_argument If the dimensions differ or are negative.
  * @pre Source storage must remain readable throughout the copy. Shifted
  * overlapping views are unsupported.
+ *
+ * A serial copy between memory views of the same trivially copyable pixel type
+ * moves whole rows of at least 64 bytes as bytes when both views store the first
+ * axis contiguously, as packed images and their subviews do. Other copies run
+ * pixel by pixel.
  */
 template<concepts::HostView TSrc, concepts::HostView TDst>
 requires concepts::TransformViews<TSrc, TDst>
 cpu_execution copy(TSrc aSource, TDst aDestination, cpu_policy aPolicy = {})
 {
+	if constexpr (detail::raw_host_copy<TSrc, TDst>) {
+		if (aPolicy.threads == 1 && detail::copy_contiguous_rows(aSource, aDestination)) {
+			return {};
+		}
+	}
 	return transform(aSource, aDestination, detail::copy_value{}, aPolicy);
 }
 

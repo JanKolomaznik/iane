@@ -5,6 +5,10 @@
 
 #include <iane/concepts.hpp>
 #include <iane/view/device_image_view.hpp>
+#include <iane/algorithms/fill.hpp>
+#include <iane/algorithms/for_each.hpp>
+
+#include <array>
 
 namespace {
 
@@ -78,4 +82,54 @@ BOOST_AUTO_TEST_CASE(view_algebra_checks_extents)
 	iane::host_image<int, 1> input(3);
 	iane::host_image<int, 1> short_input(2);
 	BOOST_CHECK_THROW(input.const_view() + short_input.const_view(), std::invalid_argument);
+}
+
+BOOST_AUTO_TEST_CASE(contiguous_rows_of_subviews)
+{
+	using extents_t = iane::host_image<int, 3>::extents_t;
+	iane::host_image<int, 3> input(extents_t{6, 5, 4});
+	for (int i = 0; i < 6 * 5 * 4; ++i) {
+		input.pointer()[i] = i;
+	}
+	iane::host_image<int, 3> output(extents_t{7, 6, 5});
+	iane::fill(output.view(), -1).wait();
+	const extents_t box{3, 2, 2};
+	const auto from = extents_t{2, 1, 1};
+	const auto to = extents_t{1, 3, 2};
+	iane::copy(input.const_view().subview(from, box), output.view().subview(to, box)).wait();
+	iane::for_each_position(output.const_view(), [&](int aValue, const iane::math::vec3i& aPosition) {
+		bool inside = true;
+		for (int i = 0; i < 3; ++i) inside &= aPosition[i] >= to[i] && aPosition[i] < to[i] + box[i];
+		const auto expected = inside ? input.const_view()[aPosition - to + from] : -1;
+		BOOST_TEST(aValue == expected);
+	}).wait();
+}
+
+BOOST_AUTO_TEST_CASE(strided_rows_copy_pixel_by_pixel)
+{
+	// Every other element of a packed row forms a row with a strided first axis.
+	std::array<int, 8> storage{0, 10, 1, 11, 2, 12, 3, 13};
+	const iane::const_host_image_view<int, 1> even(storage.data(), 4, 2 * int(sizeof(int)));
+	iane::host_image<int, 1> output(4);
+	iane::copy(even, output.view()).wait();
+	for (int i = 0; i < 4; ++i) {
+		BOOST_TEST(output.const_view()[i] == i);
+	}
+
+	std::array<int, 8> target{};
+	const iane::host_image_view<int, 1> odd(target.data() + 1, 4, 2 * int(sizeof(int)));
+	iane::copy(output.const_view(), odd).wait();
+	BOOST_TEST((target == std::array<int, 8>{0, 0, 0, 1, 0, 2, 0, 3}));
+}
+
+BOOST_AUTO_TEST_CASE(copy_onto_the_same_view_keeps_pixels)
+{
+	iane::host_image<int, 2> image(iane::host_image<int, 2>::extents_t{3, 2});
+	for (int i = 0; i < 6; ++i) {
+		image.pointer()[i] = i + 1;
+	}
+	iane::copy(image.const_view(), image.view()).wait();
+	for (int i = 0; i < 6; ++i) {
+		BOOST_TEST(image.pointer()[i] == i + 1);
+	}
 }

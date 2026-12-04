@@ -63,6 +63,20 @@ IANE_DECL_HYBRID bool advance(TCoordinate& aPosition, const TExtent& aSize)
 	return false;
 }
 
+// Advance the axes after the first in storage order, visiting the start of each row.
+template<int tDim, class TCoordinate, class TExtent>
+IANE_DECL_HYBRID bool advance_row(TCoordinate& aPosition, const TExtent& aSize)
+{
+	for (int i = 1; i < tDim; ++i) {
+		auto& coordinate = axis(aPosition, i);
+		if (++coordinate < axis(aSize, i)) {
+			return true;
+		}
+		coordinate = 0;
+	}
+	return false;
+}
+
 // Decode the linear work index of a CUDA thread.
 template<int tDim, class TCoordinate, class TExtent>
 IANE_DECL_HYBRID TCoordinate coordinate_at(std::size_t aIndex, const TExtent& aSize)
