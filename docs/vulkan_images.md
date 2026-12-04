@@ -59,10 +59,43 @@ names one family uses exclusive sharing. A nonempty list must include the
 context's queue family, because IANE submits the initial layout transition and
 copies there. The span is read only during construction.
 
+Owners are movable but not copyable, so a renderer can keep them in
+`std::optional` and replace them when a size changes. Moving keeps views of the
+resource valid. Assigning a new owner releases the old resource, so the GPU must
+have finished using it.
+
 `iane::find_vulkan_memory_type` returns the first memory type allowed by a
 `VkMemoryRequirements::memoryTypeBits` mask that has all requested property
 flags. It throws `std::runtime_error` when none matches. Renderers can use it
 for attachments and other resources IANE does not own.
+
+## Host-visible buffers
+
+Buffer images use device-local memory by default. Set
+`vulkan_buffer_options::memory` to `vulkan_memory::host_visible` for small
+buffers that the CPU writes every frame or reads back, such as uniform inputs,
+page tables and render output. The buffer then lives in host-visible, coherent
+memory that stays mapped for the owner's lifetime, and `host_view()` borrows it
+as an ordinary packed host view.
+
+```cpp
+iane::vulkan_buffer_image<std::uint32_t, 1> pages(context, page_count, iane::vulkan_buffer_options{
+	.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .memory = iane::vulkan_memory::host_visible});
+iane::copy(page_table.const_view(), pages.host_view()).wait();
+// Record and submit the dispatch that reads pages and writes output.
+iane::copy(output.const_host_view(), pixels.view()).wait();
+```
+
+The host view needs no flush or unmap. Host writes made before a queue
+submission are visible to its commands. The caller must not write a region
+that pending commands still access. To read data written by the GPU, record a
+barrier to `VK_PIPELINE_STAGE_HOST_BIT` and `VK_ACCESS_HOST_READ_BIT` after the
+writes and wait for the submission's fence before reading the host view.
+`host_view()` throws `std::logic_error` for a device-local buffer. GPU access
+to host-visible memory can be slower than to device-local memory, so keep
+large data such as volumes device-local and upload it with `copy` or
+`vulkan_upload_batch`. The `view()` transfer view and `copy` work with both
+memory kinds.
 
 ## Image regions
 
@@ -132,7 +165,7 @@ structure of the rest of the library:
 | `resource/vulkan/context.hpp` | `vulkan_context` |
 | `resource/vulkan/format.hpp` | Formats of scalar and `math::vector` texels |
 | `resource/vulkan/memory.hpp` | `find_vulkan_memory_type` and resource ownership |
-| `resource/vulkan/buffer_image.hpp` | `vulkan_buffer_image`, `vulkan_buffer_options` |
+| `resource/vulkan/buffer_image.hpp` | `vulkan_buffer_image`, `vulkan_buffer_options`, `vulkan_memory` |
 | `resource/vulkan/image.hpp` | `vulkan_image`, `vulkan_image_options` |
 | `view/vulkan_image_view.hpp` | `vulkan_buffer_view`, `vulkan_image_view` |
 | `execution/vulkan/submission.hpp` | One-shot submissions and barriers |

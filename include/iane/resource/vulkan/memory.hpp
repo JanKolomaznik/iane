@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace iane {
@@ -82,12 +83,37 @@ struct vulkan_allocation {
 	vulkan_allocation(const vulkan_allocation&) = delete;
 	vulkan_allocation& operator=(const vulkan_allocation&) = delete;
 
-	~vulkan_allocation()
+	// A moved-from allocation owns nothing. The mapping moves with the memory.
+	vulkan_allocation(vulkan_allocation&& aOther) noexcept
+		: device(aOther.device), buffer(std::exchange(aOther.buffer, VK_NULL_HANDLE)),
+		  image(std::exchange(aOther.image, VK_NULL_HANDLE)), memory(std::exchange(aOther.memory, VK_NULL_HANDLE)),
+		  mapped(std::exchange(aOther.mapped, nullptr)) {}
+
+	vulkan_allocation& operator=(vulkan_allocation&& aOther) noexcept
+	{
+		if (this != &aOther) {
+			release();
+			device = aOther.device;
+			buffer = std::exchange(aOther.buffer, VK_NULL_HANDLE);
+			image = std::exchange(aOther.image, VK_NULL_HANDLE);
+			memory = std::exchange(aOther.memory, VK_NULL_HANDLE);
+			mapped = std::exchange(aOther.mapped, nullptr);
+		}
+		return *this;
+	}
+
+	~vulkan_allocation() { release(); }
+
+	void release() noexcept
 	{
 		if (mapped) vkUnmapMemory(device, memory);
 		if (image) vkDestroyImage(device, image, nullptr);
 		if (buffer) vkDestroyBuffer(device, buffer, nullptr);
 		if (memory) vkFreeMemory(device, memory, nullptr);
+		buffer = VK_NULL_HANDLE;
+		image = VK_NULL_HANDLE;
+		memory = VK_NULL_HANDLE;
+		mapped = nullptr;
 	}
 
 	void bind(const vulkan_context& aContext, VkMemoryPropertyFlags aFlags)

@@ -74,3 +74,30 @@ BOOST_AUTO_TEST_CASE(vulkan_views_are_tagged_but_not_generic_views)
 	static_assert(!iane::concepts::VulkanView<iane::host_image_view<float, 3>>);
 	BOOST_TEST(true);
 }
+
+BOOST_AUTO_TEST_CASE(owners_move_their_resources)
+{
+	iane::vulkan_buffer_image<float, 1> buffer(context(), 4, iane::vulkan_buffer_options{
+		.memory = iane::vulkan_memory::host_visible});
+	const VkBuffer handle = buffer.handle();
+	float* const mapped = buffer.host_view().pointer();
+	mapped[2] = 7.0f;
+
+	auto moved = std::move(buffer);
+	BOOST_TEST((moved.handle() == handle));
+	BOOST_TEST(moved.host_view().pointer() == mapped);
+	BOOST_TEST(moved.const_host_view()[2] == 7.0f);
+
+	iane::vulkan_buffer_image<float, 1> replacement(context(), 8, iane::vulkan_buffer_options{
+		.memory = iane::vulkan_memory::host_visible});
+	moved = std::move(replacement);
+	BOOST_TEST(moved.dimensions() == 8);
+	BOOST_TEST((moved.memory() == iane::vulkan_memory::host_visible));
+
+	std::optional<iane::vulkan_image<float, 2>> image;
+	image.emplace(context(), iane::math::size2_t{4, 4});
+	const VkImage image_handle = image->handle();
+	auto taken = std::move(*image);
+	image.reset();
+	BOOST_TEST((taken.handle() == image_handle));
+}

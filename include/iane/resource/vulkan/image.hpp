@@ -37,6 +37,11 @@ struct vulkan_image_options {
  * @tparam TElement Scalar or `math::vector` texel with a supported format.
  * @tparam tDim Rank from one to three.
  * @pre The context outlives this owner and GPU access finishes before destruction.
+ *
+ * The owner is movable but not copyable. Moving transfers the Vulkan resource
+ * and keeps existing views valid. Assignment releases the previously owned
+ * resource, which the GPU must no longer access. A moved-from owner may only be
+ * destroyed or assigned.
  */
 template<class TElement, int tDim = 2>
 requires (detail::vulkan_format<TElement> != VK_FORMAT_UNDEFINED)
